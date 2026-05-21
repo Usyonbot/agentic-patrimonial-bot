@@ -28,28 +28,30 @@ def load_excel_files(paths: List[str], db_path: str) -> int:
     init_queue(db_path)
     conn = sqlite3.connect(db_path)
     inserted = 0
-    for path in paths:
-        wb = openpyxl.load_workbook(path, read_only=True)
-        ws = wb.active
-        header_row = None
-        for row in ws.iter_rows(values_only=True):
-            if header_row is None:
-                header_row = row
-                continue
-            siren = str(row[2]).strip().replace(' ', '') if row[2] else None
-            if not siren or not siren.isdigit():
-                continue
-            try:
-                conn.execute(
-                    "INSERT OR IGNORE INTO queue (siren, status, region, departement, categorie, code_ape, tranche_effectifs) VALUES (?,?,?,?,?,?,?)",
-                    (siren, 'pending', str(row[0] or ''), str(row[1] or ''), str(row[3] or ''), str(row[5] or ''), str(row[7] or ''))
-                )
-                inserted += conn.execute("SELECT changes()").fetchone()[0]
-            except Exception:
-                pass
-        wb.close()
-    conn.commit()
-    conn.close()
+    try:
+        for path in paths:
+            wb = openpyxl.load_workbook(path, read_only=True)
+            ws = wb.active
+            header_row = None
+            for row in ws.iter_rows(values_only=True):
+                if header_row is None:
+                    header_row = row
+                    continue
+                siren = str(row[2]).strip().replace(' ', '') if row[2] else None
+                if not siren or not siren.isdigit():
+                    continue
+                try:
+                    conn.execute(
+                        "INSERT OR IGNORE INTO queue (siren, status, region, departement, categorie, code_ape, tranche_effectifs) VALUES (?,?,?,?,?,?,?)",
+                        (siren, 'pending', str(row[0] or ''), str(row[1] or ''), str(row[3] or ''), str(row[5] or ''), str(row[7] or ''))
+                    )
+                    inserted += conn.execute("SELECT changes()").fetchone()[0]
+                except Exception as e:
+                    print(f'  Warning: skipping row {siren}: {e}')
+            wb.close()
+        conn.commit()
+    finally:
+        conn.close()
     return inserted
 
 
