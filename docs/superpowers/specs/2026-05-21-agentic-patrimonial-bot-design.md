@@ -46,7 +46,7 @@ A Python bot that reads 212,317 company SIRENs from 18 regional Excel files (sou
 ### Pipeline
 
 1. **LOAD** — Read all 18 Excel files → extract (SIREN, région, département, catégorie, code_ape, tranche_effectifs) → deduplicate → write to `queue.db` with status `pending`
-2. **FETCH** — Async worker pool (3–5 workers) fetches `pappers.fr/entreprise/{siren}`. Random 1–3s delay between requests per worker. On 429/503 → exponential backoff. On 404 → mark `not_found`.
+2. **FETCH** — Process pool (3–5 workers via `multiprocessing.Pool`) fetches `pappers.fr/entreprise/{siren}`. StealthyFetcher is blocking (launches one browser per call), so true concurrency requires separate processes, not async coroutines. Random 1–3s delay between requests per worker. On 429/503 → exponential backoff. On 404 → mark `not_found`.
 3. **PARSE** — Extract all fields using CSS selectors. Missing fields stored as `null`.
 4. **WRITE** — Upsert into Neo4j via bolt driver. Merge nodes by SIREN (idempotent). Mark SIREN as `done` in `queue.db`.
 5. **RESUME** — On restart, only `pending` SIRENs are processed. Safe to stop and restart at any time.
@@ -110,7 +110,7 @@ A Python bot that reads 212,317 company SIRENs from 18 regional Excel files (sou
 
 ### Nodes
 - `(:Company)` — all company + contact + financial data, keyed by `siren`
-- `(:Dirigeant)` — unique per person (matched by `nom_complet` + `date_naissance`), shared across multiple Company nodes
+- `(:Dirigeant)` — unique per person (dedup key: `nom_complet` + `date_naissance`; if `date_naissance` is missing, fall back to `nom_complet` only), shared across multiple Company nodes
 - `(:Region)` — `nom`, `code_region`
 - `(:Departement)` — `nom`, `code_dep`
 - `(:Sector)` — `nom`, `code_ape`
@@ -160,7 +160,7 @@ agentic-patrimonial-bot/
 │   ├── docker-compose.yml  # Neo4j 5.x container
 │   └── schema.cypher       # constraints + indexes
 ├── data/                   # 18 Excel files (all French regions)
-├── exports/                # CSV dumps per region (gitignored if large)
+├── exports/                # CSV dumps per region — gitignored (too large for GitHub); regenerated on demand via `python scraper/export.py`
 ├── queue.db                # checkpoint (gitignored)
 ├── requirements.txt
 └── README.md
